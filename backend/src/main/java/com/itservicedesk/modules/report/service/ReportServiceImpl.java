@@ -33,33 +33,29 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public ReportOverviewResponse getOverview(ReportFilterRequest filter) {
-        List<Ticket> tickets = getFilteredTickets(filter);
+        LocalDateTime start = getStartDateTime(filter);
+        LocalDateTime end = getEndDateTime(filter);
         LocalDateTime now = LocalDateTime.now();
 
-        long total = tickets.size();
-        long open = tickets.stream().filter(t -> t.getStatus() == TicketStatus.OPEN).count();
-        long assigned = tickets.stream().filter(t -> t.getStatus() == TicketStatus.ASSIGNED).count();
-        long inProgress = tickets.stream().filter(t -> t.getStatus() == TicketStatus.IN_PROGRESS).count();
-        long pending = tickets.stream().filter(t -> t.getStatus() == TicketStatus.PENDING).count();
-        long resolved = tickets.stream().filter(t -> t.getStatus() == TicketStatus.RESOLVED).count();
-        long closed = tickets.stream().filter(t -> t.getStatus() == TicketStatus.CLOSED).count();
+        Map<TicketStatus, Long> counts = toEnumCountMap(
+                ticketRepository.countByStatusInRange(start, end), TicketStatus.class);
 
-        long overdue = tickets.stream()
-                .filter(t -> t.getStatus() != TicketStatus.RESOLVED && t.getStatus() != TicketStatus.CLOSED)
-                .filter(t -> t.getDueAt() != null && now.isAfter(t.getDueAt()))
-                .count();
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
+        long open = counts.getOrDefault(TicketStatus.OPEN, 0L);
+        long assigned = counts.getOrDefault(TicketStatus.ASSIGNED, 0L);
+        long inProgress = counts.getOrDefault(TicketStatus.IN_PROGRESS, 0L);
+        long pending = counts.getOrDefault(TicketStatus.PENDING, 0L);
+        long resolved = counts.getOrDefault(TicketStatus.RESOLVED, 0L);
+        long closed = counts.getOrDefault(TicketStatus.CLOSED, 0L);
 
-        // Đo lường % tuân thủ SLA trong các ticket đã hoàn thành
-        List<Ticket> completedTickets = tickets.stream()
-                .filter(t -> t.getResolvedAt() != null)
-                .collect(Collectors.toList());
+        long overdue = ticketRepository.countOverdueInRange(
+                List.of(TicketStatus.RESOLVED, TicketStatus.CLOSED), now, start, end);
 
+        long totalResolved = ticketRepository.countResolvedInRange(start, end);
         double complianceRate = 100.0;
-        if (!completedTickets.isEmpty()) {
-            long onTimeCount = completedTickets.stream()
-                    .filter(t -> !t.getResolvedAt().isAfter(t.getDueAt()))
-                    .count();
-            complianceRate = Math.round((onTimeCount * 100.0 / completedTickets.size()) * 10.0) / 10.0;
+        if (totalResolved > 0) {
+            long onTimeCount = ticketRepository.countOnTimeResolvedInRange(start, end);
+            complianceRate = Math.round((onTimeCount * 100.0 / totalResolved) * 10.0) / 10.0;
         }
 
         return ReportOverviewResponse.builder()
@@ -78,11 +74,10 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public List<ChartDataResponse> getReportByStatus(ReportFilterRequest filter) {
-        List<Ticket> tickets = getFilteredTickets(filter);
-        long total = tickets.size();
-
-        Map<TicketStatus, Long> counts = tickets.stream()
-                .collect(Collectors.groupingBy(Ticket::getStatus, Collectors.counting()));
+        Map<TicketStatus, Long> counts = toEnumCountMap(
+                ticketRepository.countByStatusInRange(getStartDateTime(filter), getEndDateTime(filter)),
+                TicketStatus.class);
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
 
         List<ChartDataResponse> results = new ArrayList<>();
         for (TicketStatus status : TicketStatus.values()) {
@@ -101,11 +96,10 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public List<ChartDataResponse> getReportByPriority(ReportFilterRequest filter) {
-        List<Ticket> tickets = getFilteredTickets(filter);
-        long total = tickets.size();
-
-        Map<TicketPriority, Long> counts = tickets.stream()
-                .collect(Collectors.groupingBy(Ticket::getPriority, Collectors.counting()));
+        Map<TicketPriority, Long> counts = toEnumCountMap(
+                ticketRepository.countByPriorityInRange(getStartDateTime(filter), getEndDateTime(filter)),
+                TicketPriority.class);
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
 
         List<ChartDataResponse> results = new ArrayList<>();
         for (TicketPriority priority : TicketPriority.values()) {
@@ -124,11 +118,15 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public List<ChartDataResponse> getReportByCategory(ReportFilterRequest filter) {
-        List<Ticket> tickets = getFilteredTickets(filter);
-        long total = tickets.size();
-
-        Map<Long, Long> counts = tickets.stream()
-                .collect(Collectors.groupingBy(t -> t.getCategory().getId(), Collectors.counting()));
+        List<Object[]> rows = ticketRepository.countByCategoryInRange(
+                getStartDateTime(filter), getEndDateTime(filter));
+        Map<Long, Long> counts = new HashMap<>();
+        long total = 0;
+        for (Object[] row : rows) {
+            long count = ((Number) row[1]).longValue();
+            counts.put(((Number) row[0]).longValue(), count);
+            total += count;
+        }
 
         List<Category> categories = categoryRepository.findAll();
         List<ChartDataResponse> results = new ArrayList<>();
@@ -149,20 +147,18 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public List<StaffPerformanceResponse> getReportByStaff(ReportFilterRequest filter) {
-        List<Ticket> tickets = getFilteredTickets(filter);
+        List<Ticket> assignedTickets = ticketRepository.findAssignedTicketsInRange(
+                getStartDateTime(filter), getEndDateTime(filter));
         LocalDateTime now = LocalDateTime.now();
 
-        // Lấy danh sách toàn bộ Kỹ thuật viên IT
-        List<User> staffs = userRepository.findAll().stream()
-                .filter(u -> u.getRoles().stream().anyMatch(r -> "ROLE_IT_STAFF".equalsIgnoreCase(r.getCode())))
-                .collect(Collectors.toList());
+        Map<Long, List<Ticket>> ticketsByStaff = assignedTickets.stream()
+                .collect(Collectors.groupingBy(t -> t.getAssignedTo().getId()));
 
+        List<User> staffs = userRepository.findByRoleCodeAndOptionalStatus("ROLE_IT_STAFF", null);
         List<StaffPerformanceResponse> results = new ArrayList<>();
 
         for (User staff : staffs) {
-            List<Ticket> staffTickets = tickets.stream()
-                    .filter(t -> t.getAssignedTo() != null && t.getAssignedTo().getId().equals(staff.getId()))
-                    .collect(Collectors.toList());
+            List<Ticket> staffTickets = ticketsByStaff.getOrDefault(staff.getId(), Collections.emptyList());
 
             long totalAssigned = staffTickets.size();
             long totalResolved = staffTickets.stream()
@@ -187,13 +183,10 @@ public class ReportServiceImpl implements ReportService {
 
             // Tính số ticket bị quá hạn SLA
             long slaBreaches = staffTickets.stream()
-                    .filter(t -> {
-                        if (t.getResolvedAt() != null) {
-                            return t.getResolvedAt().isAfter(t.getDueAt());
-                        } else {
-                            return now.isAfter(t.getDueAt());
-                        }
-                    })
+                    .filter(t -> t.getDueAt() != null)
+                    .filter(t -> t.getResolvedAt() != null
+                            ? t.getResolvedAt().isAfter(t.getDueAt())
+                            : now.isAfter(t.getDueAt()))
                     .count();
 
             results.add(StaffPerformanceResponse.builder()
@@ -211,16 +204,19 @@ public class ReportServiceImpl implements ReportService {
         return results;
     }
 
-    private List<Ticket> getFilteredTickets(ReportFilterRequest filter) {
-        if (filter == null || (filter.getFromDate() == null && filter.getToDate() == null)) {
-            return ticketRepository.findAll();
+    private <E extends Enum<E>> Map<E, Long> toEnumCountMap(List<Object[]> rows, Class<E> enumClass) {
+        Map<E, Long> map = new EnumMap<>(enumClass);
+        for (Object[] row : rows) {
+            map.put(enumClass.cast(row[0]), ((Number) row[1]).longValue());
         }
+        return map;
+    }
 
-        LocalDateTime start = filter.getFromDate() != null ? filter.getFromDate().atStartOfDay() : LocalDateTime.MIN;
-        LocalDateTime end = filter.getToDate() != null ? filter.getToDate().atTime(LocalTime.MAX) : LocalDateTime.MAX;
+    private LocalDateTime getStartDateTime(ReportFilterRequest filter) {
+        return filter != null && filter.getFromDate() != null ? filter.getFromDate().atStartOfDay() : null;
+    }
 
-        return ticketRepository.findAll().stream()
-                .filter(t -> !t.getCreatedAt().isBefore(start) && !t.getCreatedAt().isAfter(end))
-                .collect(Collectors.toList());
+    private LocalDateTime getEndDateTime(ReportFilterRequest filter) {
+        return filter != null && filter.getToDate() != null ? filter.getToDate().atTime(LocalTime.MAX) : null;
     }
 }

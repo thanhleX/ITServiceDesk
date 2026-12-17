@@ -49,6 +49,12 @@ export const Navbar: React.FC = () => {
                   <strong>{user.username}</strong> ({user.departmentName || 'Không có phòng ban'})
                 </li>
                 <li>
+                  <Link className="dropdown-item" to="/profile">
+                    <i className="fa-solid fa-id-card me-2"></i>
+                    Hồ sơ & Đổi mật khẩu
+                  </Link>
+                </li>
+                <li>
                   <hr className="dropdown-divider" />
                 </li>
                 <li>

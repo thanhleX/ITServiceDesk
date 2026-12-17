@@ -42,10 +42,7 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional
     public void notifyManagers(String title, String message, String type, Long referenceId) {
-        List<User> managers = userRepository.findAll().stream()
-                .filter(u -> "ACTIVE".equalsIgnoreCase(u.getStatus()))
-                .filter(u -> u.getRoles().stream().anyMatch(r -> "ROLE_IT_MANAGER".equalsIgnoreCase(r.getCode())))
-                .collect(Collectors.toList());
+        List<User> managers = userRepository.findByRoleCodeAndOptionalStatus("ROLE_IT_MANAGER", "ACTIVE");
 
         for (User manager : managers) {
             createNotification(manager, title, message, type, referenceId);

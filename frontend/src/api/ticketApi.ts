@@ -36,6 +36,17 @@ export const ticketApi = {
     priority: string;
   }) => axiosClient.post<any, ApiResponse<Ticket>>('/tickets', data),
 
+  updateTicket: (
+    id: number,
+    data: {
+      title: string;
+      description: string;
+      categoryId: number;
+      priority?: string;
+      version: number;
+    }
+  ) => axiosClient.put<any, ApiResponse<Ticket>>(`/tickets/${id}`, data),
+
   assignTicket: (
     id: number,
     data: { assigneeId: number; note?: string; version: number }
@@ -70,6 +81,20 @@ export const ticketApi = {
         headers: { 'Content-Type': 'multipart/form-data' },
       }
     );
+  },
+
+  downloadAttachment: async (attachmentId: number, fileName: string) => {
+    const blob = await axiosClient.get<any, Blob>(`/attachments/${attachmentId}`, {
+      responseType: 'blob',
+    });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   deleteAttachment: (attachmentId: number) =>

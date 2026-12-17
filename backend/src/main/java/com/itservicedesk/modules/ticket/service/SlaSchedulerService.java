@@ -41,19 +41,24 @@ public class SlaSchedulerService {
         LocalDateTime now = LocalDateTime.now();
         log.info("Bắt đầu quét giám sát SLA định kỳ tại: {}", now.format(TIME_FORMATTER));
 
-        // Lấy tất cả các Ticket chưa hoàn tất (Khác RESOLVED và CLOSED)
-        List<Ticket> activeTickets = ticketRepository.findAll().stream()
-                .filter(t -> t.getStatus() != TicketStatus.RESOLVED && t.getStatus() != TicketStatus.CLOSED)
-                .collect(Collectors.toList());
+        // Chỉ lấy các Ticket chưa hoàn tất có nguy cơ hoặc đã quá hạn SLA trực tiếp từ DB
+        List<Ticket> activeTickets = ticketRepository.findActiveTicketsDueBefore(
+                List.of(TicketStatus.RESOLVED, TicketStatus.CLOSED),
+                now.plusHours(2)
+        );
 
         LocalDateTime warningThreshold = now.minusHours(12); // Không gửi thông báo lặp lại trong vòng 12 giờ
+        List<User> activeManagers = null;
 
         for (Ticket ticket : activeTickets) {
             if (ticket.getDueAt() == null) continue;
 
             if (now.isAfter(ticket.getDueAt())) {
+                if (activeManagers == null) {
+                    activeManagers = userRepository.findByRoleCodeAndOptionalStatus("ROLE_IT_MANAGER", "ACTIVE");
+                }
                 // 1. Trường hợp Ticket đã QUÁ HẠN (SLA Breached)
-                handleSlaBreached(ticket, warningThreshold);
+                handleSlaBreached(ticket, warningThreshold, activeManagers);
             } else if (ticket.getDueAt().isBefore(now.plusHours(2))) {
                 // 2. Trường hợp Ticket SẮP QUÁ HẠN trong vòng 2 giờ (SLA Warning)
                 handleSlaApproaching(ticket, warningThreshold);
@@ -61,7 +66,7 @@ public class SlaSchedulerService {
         }
     }
 
-    private void handleSlaBreached(Ticket ticket, LocalDateTime warningThreshold) {
+    private void handleSlaBreached(Ticket ticket, LocalDateTime warningThreshold, List<User> managers) {
         String type = "SLA_BREACH";
         String title = "CẢNH BÁO QUÁ HẠN SLA: " + ticket.getTicketCode();
         String message = String.format("Ticket '%s' đã quá hạn xử lý (Hạn chót: %s).",
@@ -78,7 +83,6 @@ public class SlaSchedulerService {
         }
 
         // Cảnh báo Trưởng phòng IT
-        List<User> managers = getActiveManagers();
         for (User manager : managers) {
             boolean alreadySent = notificationRepository.existsByUserIdAndReferenceIdAndTypeAndCreatedAtAfter(
                     manager.getId(), ticket.getId(), type, warningThreshold
@@ -103,12 +107,5 @@ public class SlaSchedulerService {
                 notificationService.createNotification(ticket.getAssignedTo(), title, message, type, ticket.getId());
             }
         }
-    }
-
-    private List<User> getActiveManagers() {
-        return userRepository.findAll().stream()
-                .filter(u -> "ACTIVE".equalsIgnoreCase(u.getStatus()))
-                .filter(u -> u.getRoles().stream().anyMatch(r -> "ROLE_IT_MANAGER".equalsIgnoreCase(r.getCode())))
-                .collect(Collectors.toList());
     }
 }

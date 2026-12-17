@@ -46,6 +46,17 @@ export const Sidebar: React.FC = () => {
                   Quản trị tài khoản
                 </NavLink>
               </li>
+              <li className="nav-item mb-1">
+                <NavLink
+                  to="/manager/master-data"
+                  className={({ isActive }) =>
+                    `nav-link ${isActive ? 'active' : 'text-dark'}`
+                  }
+                >
+                  <i className="fa-solid fa-layer-group me-2"></i>
+                  Danh mục & Phòng ban
+                </NavLink>
+              </li>
             </>
           )}
 

@@ -6,6 +6,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { PriorityBadge } from '../../components/common/PriorityBadge';
 import { useAuth } from '../../context/AuthContext';
 import { AssignTicketModal } from '../../components/ticket/AssignTicketModal';
+import { CreateTicketModal } from '../../components/ticket/CreateTicketModal';
 import { UpdateStatusModal } from '../../components/ticket/UpdateStatusModal';
 import { ReopenTicketModal } from '../../components/ticket/ReopenTicketModal';
 
@@ -26,6 +27,7 @@ export const TicketDetailPage: React.FC = () => {
 
   // Modals state
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [targetStatus, setTargetStatus] = useState<TicketStatus | null>(null);
   const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
@@ -108,6 +110,14 @@ export const TicketDetailPage: React.FC = () => {
     }
   };
 
+  const handleDownloadAttachment = async (attachId: number, fileName: string) => {
+    try {
+      await ticketApi.downloadAttachment(attachId, fileName);
+    } catch (err: any) {
+      alert(err?.message || 'Không thể tải file đính kèm');
+    }
+  };
+
   const handleDeleteAttachment = async (attachId: number) => {
     if (!window.confirm('Bạn có chắc muốn xóa file đính kèm này?')) return;
     try {
@@ -145,6 +155,12 @@ export const TicketDetailPage: React.FC = () => {
 
         {/* Action Buttons based on roles and workflow state */}
         <div className="d-flex gap-2 mt-2 mt-md-0">
+          {(isManager || (isCreator && ticket.status === 'OPEN')) && (
+            <button className="btn btn-outline-primary btn-sm" onClick={() => setIsEditModalOpen(true)}>
+              <i className="fa-solid fa-pen-to-square me-1"></i> Chỉnh sửa
+            </button>
+          )}
+
           {/* IT Manager Actions */}
           {isManager && ticket.status !== 'CLOSED' && (
             <button className="btn btn-outline-dark btn-sm" onClick={() => setIsAssignModalOpen(true)}>
@@ -274,14 +290,13 @@ export const TicketDetailPage: React.FC = () => {
                     >
                       <div>
                         <i className="fa-regular fa-file me-2 text-muted"></i>
-                        <a
-                          href={`http://localhost:8080/api/attachments/${item.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="fw-semibold text-decoration-none"
+                        <button
+                          type="button"
+                          className="btn btn-link p-0 fw-semibold text-decoration-none align-baseline"
+                          onClick={() => handleDownloadAttachment(item.id, item.fileName)}
                         >
                           {item.fileName}
-                        </a>
+                        </button>
                         <span className="text-muted small ms-2">
                           ({(item.fileSize / 1024).toFixed(1)} KB) - tải bởi {item.uploadedByName}
                         </span>
@@ -437,6 +452,12 @@ export const TicketDetailPage: React.FC = () => {
       </div>
 
       {/* Modals */}
+      <CreateTicketModal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        onSuccess={loadData}
+        ticket={ticket}
+      />
       <AssignTicketModal
         ticket={ticket}
         isOpen={isAssignModalOpen}

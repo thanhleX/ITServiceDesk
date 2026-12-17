@@ -1,15 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { masterDataApi } from '../../api/masterDataApi';
 import { ticketApi } from '../../api/ticketApi';
-import { Category, TicketPriority } from '../../types';
+import { useAuth } from '../../context/AuthContext';
+import { Category, Ticket, TicketPriority } from '../../types';
 
 interface CreateTicketModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  ticket?: Ticket | null;
 }
 
-export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, onClose, onSuccess }) => {
+export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, onClose, onSuccess, ticket }) => {
+  const { isManager } = useAuth();
+  const isEditing = Boolean(ticket);
   const [categories, setCategories] = useState<Category[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -22,13 +26,21 @@ export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, on
     if (isOpen) {
       masterDataApi.getCategories().then((res) => {
         setCategories(res.data);
-        if (res.data.length > 0) setCategoryId(res.data[0].id);
+        if (!ticket && res.data.length > 0) setCategoryId(res.data[0].id);
       });
-      setTitle('');
-      setDescription('');
+      if (ticket) {
+        setTitle(ticket.title);
+        setDescription(ticket.description);
+        setCategoryId(ticket.categoryId);
+        setPriority(ticket.priority);
+      } else {
+        setTitle('');
+        setDescription('');
+        setPriority('MEDIUM');
+      }
       setError(null);
     }
-  }, [isOpen]);
+  }, [isOpen, ticket]);
 
   if (!isOpen) return null;
 
@@ -42,11 +54,21 @@ export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, on
     setLoading(true);
     setError(null);
     try {
-      await ticketApi.createTicket({ title, description, categoryId, priority });
+      if (ticket) {
+        await ticketApi.updateTicket(ticket.id, {
+          title,
+          description,
+          categoryId,
+          priority: isManager ? priority : undefined,
+          version: ticket.version,
+        });
+      } else {
+        await ticketApi.createTicket({ title, description, categoryId, priority });
+      }
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Không thể tạo ticket. Vui lòng thử lại');
+      setError(err?.message || (isEditing ? 'Không thể cập nhật ticket. Vui lòng thử lại' : 'Không thể tạo ticket. Vui lòng thử lại'));
     } finally {
       setLoading(false);
     }
@@ -58,8 +80,8 @@ export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, on
         <div className="modal-content">
           <div className="modal-header bg-primary text-white">
             <h5 className="modal-title fw-bold">
-              <i className="fa-solid fa-plus-circle me-2"></i>
-              Tạo mới yêu cầu hỗ trợ IT
+              <i className={`fa-solid ${isEditing ? 'fa-pen-to-square' : 'fa-plus-circle'} me-2`}></i>
+              {isEditing ? `Chỉnh sửa Ticket ${ticket?.ticketCode}` : 'Tạo mới yêu cầu hỗ trợ IT'}
             </h5>
             <button type="button" className="btn-close btn-close-white" onClick={onClose}></button>
           </div>
@@ -108,6 +130,7 @@ export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, on
                     className="form-select"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value as TicketPriority)}
+                    disabled={isEditing && !isManager}
                     required
                   >
                     <option value="LOW">Thấp (Hạn SLA: 72 giờ)</option>
@@ -138,7 +161,7 @@ export const CreateTicketModal: React.FC<CreateTicketModalProps> = ({ isOpen, on
                 Hủy bỏ
               </button>
               <button type="submit" className="btn btn-primary" disabled={loading}>
-                {loading ? 'Đang gửi...' : 'Gửi yêu cầu'}
+                {loading ? 'Đang lưu...' : isEditing ? 'Lưu thay đổi' : 'Gửi yêu cầu'}
               </button>
             </div>
           </form>

@@ -91,9 +91,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public List<UserResponse> getActiveStaffs() {
-        return userRepository.findAll().stream()
-                .filter(u -> "ACTIVE".equalsIgnoreCase(u.getStatus()))
-                .filter(u -> u.getRoles().stream().anyMatch(r -> "ROLE_IT_STAFF".equalsIgnoreCase(r.getCode())))
+        return userRepository.findByRoleCodeAndOptionalStatus("ROLE_IT_STAFF", "ACTIVE").stream()
                 .map(UserResponse::fromEntity)
                 .collect(Collectors.toList());
     }

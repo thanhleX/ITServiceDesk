@@ -5,11 +5,13 @@ import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar } from './components/common/Sidebar';
 import { LoginPage } from './pages/auth/LoginPage';
+import { ProfilePage } from './pages/auth/ProfilePage';
 import { EmployeePortalPage } from './pages/employee/EmployeePortalPage';
 import { StaffPortalPage } from './pages/staff/StaffPortalPage';
 import { ManagerDashboardPage } from './pages/manager/ManagerDashboardPage';
 import { ManagerTicketsPage } from './pages/manager/ManagerTicketsPage';
 import { UserManagementPage } from './pages/manager/UserManagementPage';
+import { MasterDataPage } from './pages/manager/MasterDataPage';
 import { TicketDetailPage } from './pages/ticket/TicketDetailPage';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -101,6 +103,28 @@ export const App: React.FC = () => {
               <ProtectedRoute allowedRoles={['ROLE_IT_MANAGER']}>
                 <Layout>
                   <UserManagementPage />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/manager/master-data"
+            element={
+              <ProtectedRoute allowedRoles={['ROLE_IT_MANAGER']}>
+                <Layout>
+                  <MasterDataPage />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <ProfilePage />
                 </Layout>
               </ProtectedRoute>
             }

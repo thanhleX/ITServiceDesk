@@ -9,8 +9,9 @@ export const UserManagementPage: React.FC = () => {
   const [keyword, setKeyword] = useState('');
   const [roleCode, setRoleCode] = useState('');
 
-  // Create User Modal state
+  // Create / Edit User Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -57,33 +58,64 @@ export const UserManagementPage: React.FC = () => {
     }
   };
 
-  const handleCreateUser = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingUser(null);
+    setModalError(null);
+    setFormData({
+      username: '',
+      email: '',
+      password: '',
+      fullName: '',
+      phone: '',
+      departmentId: departments[0]?.id || 1,
+      roleCode: 'ROLE_IT_STAFF',
+    });
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (user: User) => {
+    setEditingUser(user);
+    setModalError(null);
+    setFormData({
+      username: user.username,
+      email: user.email,
+      password: '',
+      fullName: user.fullName,
+      phone: user.phone || '',
+      departmentId: user.departmentId || departments[0]?.id || 1,
+      roleCode: user.roles[0] || 'ROLE_EMPLOYEE',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setModalError(null);
     try {
-      await masterDataApi.createUser({
-        username: formData.username,
-        email: formData.email,
-        password: formData.password,
-        fullName: formData.fullName,
-        phone: formData.phone || undefined,
-        departmentId: formData.departmentId,
-        roleCodes: [formData.roleCode],
-      });
+      if (editingUser) {
+        await masterDataApi.updateUser(editingUser.id, {
+          fullName: formData.fullName,
+          phone: formData.phone || undefined,
+          departmentId: formData.departmentId,
+          roleCodes: [formData.roleCode],
+          status: editingUser.status,
+        });
+      } else {
+        await masterDataApi.createUser({
+          username: formData.username,
+          email: formData.email,
+          password: formData.password,
+          fullName: formData.fullName,
+          phone: formData.phone || undefined,
+          departmentId: formData.departmentId,
+          roleCodes: [formData.roleCode],
+        });
+      }
       setIsModalOpen(false);
-      setFormData({
-        username: '',
-        email: '',
-        password: '',
-        fullName: '',
-        phone: '',
-        departmentId: 1,
-        roleCode: 'ROLE_IT_STAFF',
-      });
       fetchUsers();
     } catch (err: any) {
-      setModalError(err?.message || 'Không thể tạo tài khoản');
+      setModalError(err?.message || (editingUser ? 'Không thể cập nhật tài khoản' : 'Không thể tạo tài khoản'));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +131,7 @@ export const UserManagementPage: React.FC = () => {
           </h4>
           <p className="text-muted small mb-0">Quản lý danh sách nhân viên, gán vai trò và phòng ban</p>
         </div>
-        <button className="btn btn-primary shadow-sm" onClick={() => setIsModalOpen(true)}>
+        <button className="btn btn-primary shadow-sm" onClick={openCreateModal}>
           <i className="fa-solid fa-user-plus me-2"></i>
           Thêm người dùng mới
         </button>
@@ -192,6 +224,12 @@ export const UserManagementPage: React.FC = () => {
                     </td>
                     <td className="text-end">
                       <button
+                        className="btn btn-sm btn-outline-primary me-2"
+                        onClick={() => openEditModal(u)}
+                      >
+                        Sửa
+                      </button>
+                      <button
                         className={`btn btn-sm ${u.status === 'ACTIVE' ? 'btn-outline-danger' : 'btn-outline-success'}`}
                         onClick={() => handleToggleStatus(u)}
                       >
@@ -213,50 +251,54 @@ export const UserManagementPage: React.FC = () => {
             <div className="modal-content">
               <div className="modal-header bg-primary text-white">
                 <h5 className="modal-title fw-bold">
-                  <i className="fa-solid fa-user-plus me-2"></i>
-                  Thêm tài khoản người dùng
+                  <i className={`fa-solid ${editingUser ? 'fa-user-pen' : 'fa-user-plus'} me-2`}></i>
+                  {editingUser ? `Cập nhật tài khoản: ${editingUser.username}` : 'Thêm tài khoản người dùng'}
                 </h5>
                 <button type="button" className="btn-close btn-close-white" onClick={() => setIsModalOpen(false)}></button>
               </div>
-              <form onSubmit={handleCreateUser}>
+              <form onSubmit={handleSaveUser}>
                 <div className="modal-body">
                   {modalError && <div className="alert alert-danger py-2">{modalError}</div>}
 
-                  <div className="mb-3">
-                    <label className="form-label fw-semibold">Tên đăng nhập <span className="text-danger">*</span></label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="vd: duc.it, hoa.hr..."
-                      value={formData.username}
-                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                      required
-                    />
-                  </div>
+                  {!editingUser && (
+                    <>
+                      <div className="mb-3">
+                        <label className="form-label fw-semibold">Tên đăng nhập <span className="text-danger">*</span></label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="vd: duc.it, hoa.hr..."
+                          value={formData.username}
+                          onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                          required
+                        />
+                      </div>
 
-                  <div className="mb-3">
-                    <label className="form-label fw-semibold">Email nội bộ <span className="text-danger">*</span></label>
-                    <input
-                      type="email"
-                      className="form-control"
-                      placeholder="duc.it@itservicedesk.com"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      required
-                    />
-                  </div>
+                      <div className="mb-3">
+                        <label className="form-label fw-semibold">Email nội bộ <span className="text-danger">*</span></label>
+                        <input
+                          type="email"
+                          className="form-control"
+                          placeholder="duc.it@itservicedesk.com"
+                          value={formData.email}
+                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                          required
+                        />
+                      </div>
 
-                  <div className="mb-3">
-                    <label className="form-label fw-semibold">Mật khẩu khởi tạo <span className="text-danger">*</span></label>
-                    <input
-                      type="password"
-                      className="form-control"
-                      placeholder="Tối thiểu 6 ký tự"
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      required
-                    />
-                  </div>
+                      <div className="mb-3">
+                        <label className="form-label fw-semibold">Mật khẩu khởi tạo <span className="text-danger">*</span></label>
+                        <input
+                          type="password"
+                          className="form-control"
+                          placeholder="Tối thiểu 6 ký tự"
+                          value={formData.password}
+                          onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                          required
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div className="mb-3">
                     <label className="form-label fw-semibold">Họ và tên <span className="text-danger">*</span></label>
@@ -267,6 +309,17 @@ export const UserManagementPage: React.FC = () => {
                       value={formData.fullName}
                       onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                       required
+                    />
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label fw-semibold">Số điện thoại</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="0912345678"
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     />
                   </div>
 
@@ -305,7 +358,7 @@ export const UserManagementPage: React.FC = () => {
                     Hủy
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
-                    {submitting ? 'Đang tạo...' : 'Tạo tài khoản'}
+                    {submitting ? 'Đang lưu...' : editingUser ? 'Lưu thay đổi' : 'Tạo tài khoản'}
                   </button>
                 </div>
               </form>
